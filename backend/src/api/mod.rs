@@ -2,6 +2,7 @@ pub mod content;
 pub mod hosting;
 pub mod internal;
 pub mod library;
+pub mod org;
 
 use crate::auth::Ctx;
 use crate::error::AppResult;
@@ -11,11 +12,14 @@ use axum::http::{HeaderValue, Method};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use tower_http::cors::{AllowHeaders, CorsLayer};
+use tower_http::cors::{AllowHeaders, AllowOrigin, CorsLayer};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/me", get(me))
+        .route("/org", get(org::get_org).patch(org::rename_org))
+        .route("/org/members", post(org::add_member))
+        .route("/org/members/{user_id}", delete(org::remove_member))
         // Sites, interview and library
         .route("/sites", get(library::list_sites).post(library::create_site))
         .route("/sites/{id}", get(library::get_site).patch(library::update_site))
@@ -74,9 +78,16 @@ pub fn router(state: AppState) -> Router {
         .route("/sites/{id}/pages", get(hosting::list_pages).post(hosting::create_page))
         .route("/pages/{id}", patch(hosting::update_page).delete(hosting::delete_page));
 
-    let origin = state.config.cors_origin.clone();
+    // Exact origins, plus `*suffix` entries for Vercel preview deployments.
+    let allowed: Vec<String> = state.config.cors_origin.split(',').map(|o| o.trim().trim_end_matches('/').to_string()).filter(|o| !o.is_empty()).collect();
     let cors = CorsLayer::new()
-        .allow_origin(origin.parse::<HeaderValue>().unwrap_or(HeaderValue::from_static("http://localhost:5173")))
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            let Ok(origin) = origin.to_str() else { return false };
+            allowed.iter().any(|a| match a.strip_prefix('*') {
+                Some(suffix) => origin.starts_with("https://") && origin.ends_with(suffix),
+                None => a == origin,
+            })
+        }))
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE, Method::OPTIONS])
         .allow_headers(AllowHeaders::mirror_request())
         .allow_credentials(true);
@@ -93,17 +104,20 @@ pub fn router(state: AppState) -> Router {
 }
 
 async fn me(State(state): State<AppState>, ctx: Ctx) -> AppResult<Json<Value>> {
-    let (org_name, ext): (String, String) = sqlx::query_as("select name, external_id from organizations where id = $1")
-        .bind(ctx.org_id)
-        .fetch_one(&state.db)
-        .await?;
+    let org_name: String = sqlx::query_scalar("select name from organizations where id = $1").bind(ctx.org_id).fetch_one(&state.db).await?;
+    let orgs: Vec<(uuid::Uuid, String, String)> = sqlx::query_as(
+        "select o.id, o.name, m.role from memberships m join organizations o on o.id = m.org_id where m.user_id = $1 order by o.created_at, o.id",
+    )
+    .bind(ctx.user_id)
+    .fetch_all(&state.db)
+    .await?;
     Ok(Json(json!({
         "user_id": ctx.user_id,
         "email": ctx.email,
         "org_id": ctx.org_id,
         "org_name": org_name,
-        "org_external_id": ext,
         "role": ctx.role,
+        "orgs": orgs.iter().map(|(id, name, role)| json!({ "id": id, "name": name, "role": role })).collect::<Vec<_>>(),
         "auth_mode": state.config.auth_mode,
         "ai_provider": state.config.ai_provider,
     })))

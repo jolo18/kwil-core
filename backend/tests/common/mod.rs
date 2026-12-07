@@ -58,7 +58,7 @@ impl TestApp {
             Some(i) => format!("{}/{}", &admin[..i], name),
             None => panic!("TEST_DATABASE_URL must end with a database name"),
         };
-        let db = kwil::state::connect(&url).await.expect("migrate test database");
+        let db = kwil::state::connect(&url, None, 5).await.expect("migrate test database");
         let clock = Arc::new(FixedClock::new(start_time()));
         let llm = Arc::new(Scripted::default());
         let cdn = Arc::new(FakeCdn::default());
@@ -149,6 +149,11 @@ impl TestApp {
     pub async fn advance_to(&self, at: chrono::DateTime<Utc>) {
         self.clock.set(at);
         self.tick().await;
+    }
+
+    pub fn clock_now(&self) -> chrono::DateTime<Utc> {
+        use kwil::clock::Clock;
+        self.clock.now()
     }
 
     pub async fn job_errors(&self) -> Vec<(String, String)> {

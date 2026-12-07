@@ -4,9 +4,16 @@ export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? (
 
 let tokenGetter: (() => Promise<string | null>) | null = null
 
-/** Set by the auth provider: Clerk supplies a session token; the dev login supplies none. */
+/** Set by the auth provider: Supabase supplies a session token; the dev login supplies none. */
 export function setTokenGetter(fn: (() => Promise<string | null>) | null) {
   tokenGetter = fn
+}
+
+let orgGetter: (() => string | null) | null = null
+
+/** Which of the user's organizations to act in, when they belong to several. */
+export function setOrgGetter(fn: (() => string | null) | null) {
+  orgGetter = fn
 }
 
 export class ApiError extends Error {
@@ -22,6 +29,8 @@ async function headers(json: boolean): Promise<HeadersInit> {
   if (json) h['content-type'] = 'application/json'
   const token = tokenGetter ? await tokenGetter() : null
   if (token) h.authorization = `Bearer ${token}`
+  const org = orgGetter?.()
+  if (org) h['x-kwil-org'] = org
   return h
 }
 
@@ -76,8 +85,16 @@ export interface Me {
   org_id: string
   org_name: string
   role: 'owner' | 'member'
+  orgs: { id: string; name: string; role: 'owner' | 'member' }[]
   auth_mode: string
   ai_provider: string
+}
+
+export interface Org {
+  id: string
+  name: string
+  role: 'owner' | 'member'
+  members: { user_id: string; email: string | null; name: string | null; role: 'owner' | 'member'; you: boolean }[]
 }
 
 export interface Branding {

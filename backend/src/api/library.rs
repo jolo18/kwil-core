@@ -14,12 +14,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn blog_url(state: &AppState, site: &Site) -> String {
-    let base = &state.config.blog_base_domain;
-    if base == "localhost" {
-        format!("http://{}.localhost:{}", site.slug, state.config.blog_port)
-    } else {
-        format!("https://{}.{}", site.slug, base)
-    }
+    state.config.blog_url(&site.slug)
 }
 
 fn site_json(state: &AppState, site: &Site) -> Value {

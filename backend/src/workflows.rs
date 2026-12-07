@@ -1098,16 +1098,16 @@ async fn auto_review(state: &AppState, post_id: Uuid) -> Result<Value> {
 
 /// Every public URL that shows a post, for cache purging.
 pub async fn post_urls(state: &AppState, site: &Site, post: &Post) -> Result<Vec<String>> {
-    let mut hosts = vec![format!("{}.{}", site.slug, state.config.blog_base_domain)];
+    let mut bases = vec![state.config.blog_url(&site.slug)];
     let custom: Vec<String> = sqlx::query_scalar("select hostname from domains where site_id = $1 and status = 'active'").bind(site.id).fetch_all(&state.db).await?;
-    hosts.extend(custom);
+    bases.extend(custom.into_iter().map(|h| format!("https://{h}")));
     let mut paths = vec!["/".to_string(), format!("/{}", post.slug), format!("/{}.md", post.slug), "/sitemap.xml".into(), "/rss.xml".into(), "/llms.txt".into()];
     if let Some(topic_id) = post.topic_id {
         if let Some(slug) = sqlx::query_scalar::<_, String>("select slug from topics where id = $1").bind(topic_id).fetch_optional(&state.db).await? {
             paths.push(format!("/topic/{slug}"));
         }
     }
-    Ok(hosts.iter().flat_map(|h| paths.iter().map(move |p| format!("https://{h}{p}"))).collect())
+    Ok(bases.iter().flat_map(|b| paths.iter().map(move |p| format!("{b}{p}"))).collect())
 }
 
 pub async fn purge_post(state: &AppState, post: &Post) -> Result<()> {

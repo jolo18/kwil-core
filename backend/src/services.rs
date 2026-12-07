@@ -50,6 +50,34 @@ impl Storage for MemoryStorage {
     }
 }
 
+/// Keeps files in the `files` table. Fine for the modest source documents Kwil stores.
+pub struct DbStorage {
+    pub db: sqlx::PgPool,
+}
+
+#[async_trait]
+impl Storage for DbStorage {
+    async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<()> {
+        sqlx::query(
+            "insert into files (key, content_type, bytes) values ($1, $2, $3)
+             on conflict (key) do update set content_type = excluded.content_type, bytes = excluded.bytes",
+        )
+        .bind(key)
+        .bind(content_type)
+        .bind(bytes)
+        .execute(&self.db)
+        .await?;
+        Ok(())
+    }
+    async fn get(&self, key: &str) -> Result<Vec<u8>> {
+        sqlx::query_scalar("select bytes from files where key = $1")
+            .bind(key)
+            .fetch_optional(&self.db)
+            .await?
+            .ok_or_else(|| anyhow!("no such file {key}"))
+    }
+}
+
 /// Google Cloud Storage via the JSON API, authenticated with the Cloud Run service account
 /// token from the metadata server.
 pub struct GcsStorage {

@@ -180,7 +180,7 @@ pub async fn update_page(State(state): State<AppState>, ctx: Ctx, Path(id): Path
     .fetch_one(&state.db)
     .await?;
     let site = load_site(&state, ctx.org_id, page.site_id).await?;
-    let host = format!("https://{}.{}", site.slug, state.config.blog_base_domain);
+    let host = state.config.blog_url(&site.slug);
     state.cdn.purge(&[format!("{host}/{}", page.slug), format!("{host}/{}", updated.slug), format!("{host}/")]).await.ok();
     Ok(Json(updated))
 }

@@ -1,0 +1,56 @@
+# Builds the backend image and deploys it as the single Cloud Run service `kwil-api`.
+# Run by the Cloud Build trigger on pushes, or by hand:
+#   gcloud builds submit --config cloudbuild.yaml --substitutions COMMIT_SHA=$(git rev-parse HEAD)
+# All non-secret settings for the service live here; secrets come from Secret Manager.
+substitutions:
+  _REGION: asia-south1
+  _SERVICE: kwil-api
+  _IMAGE: asia-south1-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/kwil-api
+  # The address Cloud Run gives the service: https://<service>-<project number>.<region>.run.app
+  _PUBLIC_URL: https://kwil-api-855838837319.asia-south1.run.app
+  # The web app on Vercel.
+  _APP_URL: https://kwil-core.vercel.app
+  # Allowed browser origins: the web app, plus Vercel preview deployments of this team.
+  _CORS_ORIGIN: https://kwil-core.vercel.app,*-louijoses-projects.vercel.app,http://localhost:5173
+  _SUPABASE_URL: https://mivdwdznvurjdfpeodbb.supabase.co
+  _TASKS_QUEUE: projects/${PROJECT_ID}/locations/asia-south1/queues/kwil-jobs
+
+steps:
+  - id: Build
+    name: gcr.io/cloud-builders/docker
+    args: [build, -t, '${_IMAGE}:${COMMIT_SHA}', -f, backend/Dockerfile, backend]
+  - id: Push
+    name: gcr.io/cloud-builders/docker
+    args: [push, '${_IMAGE}:${COMMIT_SHA}']
+  - id: Deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_IMAGE}:${COMMIT_SHA}
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      # One process serves the API, the blogs under /b/<site>, and the job endpoints.
+      - --args=all
+      - --cpu=1
+      - --memory=1Gi
+      - --min-instances=0
+      - --max-instances=2
+      - --timeout=1800
+      - --set-secrets=DATABASE_URL=kwil-database-url:latest,INTERNAL_SECRET=kwil-internal-secret:latest,OPENROUTER_API_KEY=openrouter-api-key:latest
+      - --set-env-vars=^@^APP_ENV=production@AUTH_MODE=supabase@SUPABASE_URL=${_SUPABASE_URL}@AI_PROVIDER=openrouter@DB_SCHEMA=kwil@DB_MAX_CONNECTIONS=5@STORAGE=database@BLOG_MODE=path@PUBLIC_URL=${_PUBLIC_URL}@APP_URL=${_APP_URL}@CORS_ORIGIN=${_CORS_ORIGIN}@QUEUE=cloudtasks@CLOUD_TASKS_QUEUE=${_TASKS_QUEUE}@WORKER_URL=${_PUBLIC_URL}@CDN=none@MAILER=outbox
+      - --labels=managed-by=cloud-build,commit-sha=${COMMIT_SHA}
+      - --quiet
+
+images:
+  - ${_IMAGE}:${COMMIT_SHA}
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  # A Rust release build is slow on the default two-core machine.
+  machineType: E2_HIGHCPU_8
+  substitutionOption: ALLOW_LOOSE
+timeout: 3600s

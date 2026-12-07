@@ -14,9 +14,22 @@ pub struct Config {
     pub blog_port: u16,
     /// Public URL of the web app, used in emails and digests.
     pub app_url: String,
+    /// Comma-separated allowed origins. An entry starting with `*` matches by suffix,
+    /// for example `*-louijoses-projects.vercel.app` for preview deployments.
     pub cors_origin: String,
-    /// Sites are served at `<slug>.<blog_base_domain>`.
+    /// Sites are served at `<slug>.<blog_base_domain>` when `blog_mode` is `subdomain`.
     pub blog_base_domain: String,
+    /// `subdomain` (default) or `path`: blogs under `<public_url>/b/<slug>`, for running
+    /// without a wildcard domain.
+    pub blog_mode: String,
+    /// Public address of this server, used for path-mode blog links.
+    pub public_url: String,
+    /// Postgres schema to keep Kwil's tables in. Set on Supabase so the tables stay out of
+    /// the `public` schema that Supabase exposes through its data API.
+    pub db_schema: Option<String>,
+    pub db_max_connections: u32,
+    /// Supabase project URL; with `AUTH_MODE=supabase` sign-in tokens are checked against it.
+    pub supabase_url: Option<String>,
     /// Shared secret for Cloud Scheduler and Cloud Tasks calls to `/internal/*`.
     pub internal_secret: String,
     pub auth_mode: String,
@@ -65,6 +78,11 @@ impl Config {
             app_url: var_or("APP_URL", "http://localhost:5173"),
             cors_origin: var_or("CORS_ORIGIN", "http://localhost:5173"),
             blog_base_domain: var_or("BLOG_BASE_DOMAIN", "localhost"),
+            blog_mode: var_or("BLOG_MODE", "subdomain"),
+            public_url: var_or("PUBLIC_URL", "http://localhost:8080").trim_end_matches('/').to_string(),
+            db_schema: var("DB_SCHEMA"),
+            db_max_connections: var_or("DB_MAX_CONNECTIONS", "10").parse()?,
+            supabase_url: var("SUPABASE_URL").map(|u| u.trim_end_matches('/').to_string()),
             internal_secret: var_or("INTERNAL_SECRET", "dev-internal-secret"),
             auth_mode: var_or("AUTH_MODE", "dev"),
             clerk_jwks_url: var("CLERK_JWKS_URL"),
@@ -104,10 +122,32 @@ impl Config {
         if self.auth_mode == "clerk" && self.clerk_jwks_url.is_none() {
             bail!("AUTH_MODE=clerk needs CLERK_JWKS_URL");
         }
+        if self.auth_mode == "supabase" && self.supabase_url.is_none() {
+            bail!("AUTH_MODE=supabase needs SUPABASE_URL");
+        }
+        if !matches!(self.blog_mode.as_str(), "subdomain" | "path") {
+            bail!("BLOG_MODE must be subdomain or path");
+        }
+        if let Some(schema) = &self.db_schema {
+            if schema.is_empty() || !schema.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                bail!("DB_SCHEMA must be lowercase letters and underscores");
+            }
+        }
         if self.ai_provider == "openrouter" && self.openrouter_api_key.is_none() {
             bail!("AI_PROVIDER=openrouter needs OPENROUTER_API_KEY");
         }
         Ok(())
+    }
+
+    /// The public address of a site's blog on our own domain (not a custom domain).
+    pub fn blog_url(&self, slug: &str) -> String {
+        if self.blog_mode == "path" {
+            format!("{}/b/{}", self.public_url, slug)
+        } else if self.blog_base_domain == "localhost" {
+            format!("http://{}.localhost:{}", slug, self.blog_port)
+        } else {
+            format!("https://{}.{}", slug, self.blog_base_domain)
+        }
     }
 
     /// Configuration used by tests and as a base for local development.
@@ -120,6 +160,11 @@ impl Config {
             app_url: "http://app.test".into(),
             cors_origin: "http://app.test".into(),
             blog_base_domain: "blog.test".into(),
+            blog_mode: "subdomain".into(),
+            public_url: "https://api.test".into(),
+            db_schema: None,
+            db_max_connections: 5,
+            supabase_url: None,
             internal_secret: "test-secret".into(),
             auth_mode: "dev".into(),
             clerk_jwks_url: None,

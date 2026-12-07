@@ -124,7 +124,7 @@ export function AppLayout() {
           <div className="hidden text-sm text-muted-foreground md:block">
             {me.data?.ai_provider === 'demo' && <Badge variant="warning">Demo AI: set an OpenRouter key for real writing</Badge>}
           </div>
-          <AccountControls orgName={me.data?.org_name} />
+          <AccountControls me={me.data} />
         </header>
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">

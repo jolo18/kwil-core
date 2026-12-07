@@ -1,5 +1,5 @@
-# One image for all three Cloud Run services; the role is the first argument:
-#   kwil api | kwil worker | kwil blog
+# One image; the role is the first argument. Cloud Run runs `kwil all`.
+#   kwil all | kwil api | kwil worker | kwil blog
 FROM rust:1-slim-bookworm AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config && rm -rf /var/lib/apt/lists/*

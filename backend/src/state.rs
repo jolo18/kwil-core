@@ -28,8 +28,30 @@ pub struct AppState {
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
-pub async fn connect(database_url: &str) -> Result<PgPool> {
-    let pool = PgPoolOptions::new().max_connections(10).connect(database_url).await?;
+/// Connects and applies migrations. With a schema, every connection works inside it, so
+/// Kwil's tables (and the migration history) stay out of `public`.
+pub async fn connect(database_url: &str, schema: Option<&str>, max_connections: u32) -> Result<PgPool> {
+    let mut options = PgPoolOptions::new().max_connections(max_connections);
+    if let Some(schema) = schema {
+        if schema.is_empty() || !schema.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            bail!("the database schema name must be lowercase letters and underscores");
+        }
+        let set_path = format!("set search_path to {schema}");
+        options = options.after_connect(move |conn, _meta| {
+            let set_path = set_path.clone();
+            Box::pin(async move {
+                sqlx::query(sqlx::AssertSqlSafe(set_path)).execute(conn).await?;
+                Ok(())
+            })
+        });
+    }
+    let pool = options.connect(database_url).await?;
+    if let Some(schema) = schema {
+        let exists: bool = sqlx::query_scalar("select exists(select 1 from pg_namespace where nspname = $1)").bind(schema).fetch_one(&pool).await?;
+        if !exists {
+            sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema}"))).execute(&pool).await?;
+        }
+    }
     MIGRATOR.run(&pool).await?;
     Ok(pool)
 }
@@ -37,7 +59,7 @@ pub async fn connect(database_url: &str) -> Result<PgPool> {
 impl AppState {
     /// Builds the real services described by the configuration.
     pub async fn from_config(config: Config) -> Result<Self> {
-        let db = connect(&config.database_url).await?;
+        let db = connect(&config.database_url, config.db_schema.as_deref(), config.db_max_connections).await?;
         let http = reqwest::Client::new();
         let llm: Arc<dyn LlmProvider> = match config.ai_provider.as_str() {
             "openrouter" => Arc::new(OpenRouter::new(config.openrouter_api_key.clone().unwrap_or_default())),
@@ -58,6 +80,7 @@ impl AppState {
         let storage: Arc<dyn Storage> = match config.storage.as_str() {
             "local" => Arc::new(LocalStorage { root: PathBuf::from(&config.storage_dir) }),
             "gcs" => Arc::new(GcsStorage { bucket: config.gcs_bucket.clone().unwrap_or_default(), http: http.clone() }),
+            "database" => Arc::new(DbStorage { db: db.clone() }),
             "memory" => Arc::new(MemoryStorage::default()),
             other => bail!("unknown STORAGE {other}"),
         };

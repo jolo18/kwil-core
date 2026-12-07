@@ -61,6 +61,8 @@ impl JobQueue for CloudTasksQueue {
         let mut body = json!({
             "task": {
                 "scheduleTime": at.to_rfc3339(),
+                // Drafting with a real model can take minutes; the default deadline is ten.
+                "dispatchDeadline": "1800s",
                 "httpRequest": {
                     "httpMethod": "POST",
                     "url": format!("{}/internal/jobs/{job_id}/run", self.worker_url.trim_end_matches('/')),

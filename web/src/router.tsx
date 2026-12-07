@@ -5,6 +5,7 @@ import { GraphPage } from '@/routes/graph'
 import { InboxPage } from '@/routes/inbox'
 import { InterviewPage } from '@/routes/interview'
 import { LibraryPage } from '@/routes/library'
+import { OrganizationPage } from '@/routes/organization'
 import { PostEditorPage, PostsPage } from '@/routes/posts'
 import { SettingsPage } from '@/routes/settings'
 import { NewSitePage } from '@/routes/site-new'
@@ -17,6 +18,7 @@ const app = createRoute({ getParentRoute: () => root, id: 'app', component: AppL
 
 const inbox = createRoute({ getParentRoute: () => app, path: '/', component: InboxPage })
 const newSite = createRoute({ getParentRoute: () => app, path: '/sites/new', component: NewSitePage })
+const organization = createRoute({ getParentRoute: () => app, path: '/organization', component: OrganizationPage })
 const site = createRoute({ getParentRoute: () => app, path: '/sites/$siteId' })
 const overview = createRoute({ getParentRoute: () => site, path: '/', component: SiteOverviewPage })
 const interview = createRoute({ getParentRoute: () => site, path: '/interview', component: InterviewPage })
@@ -39,6 +41,7 @@ const routeTree = root.addChildren([
   app.addChildren([
     inbox,
     newSite,
+    organization,
     site.addChildren([overview, interview, library, topics, calendar, posts.addChildren([postList, postEditor]), sources, graph, settings]),
   ]),
 ])

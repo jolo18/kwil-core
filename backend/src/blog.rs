@@ -1,11 +1,12 @@
-//! The public blog service. Read-only: it resolves the site from the request's host name and
-//! renders published content only.
+//! The public blog service. Read-only: it resolves the site from the request's host name (or,
+//! in path mode, from `/b/<site>/...` on the API's address) and renders published content only.
 
 use crate::models::{FixedPage, Post, Site, Topic};
 use crate::state::AppState;
 use crate::text::{slugify, strip_citations};
-use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use tower::ServiceExt;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -15,7 +16,46 @@ use pulldown_cmark::{Event, Options, Parser};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// Set by [`path_router`] only; names the site when blogs are served under `/b/<site>`.
+const SITE_HEADER: &str = "x-kwil-path-site";
+
+/// The blog on its own host names. Any client-sent site header is dropped.
 pub fn router(state: AppState) -> Router {
+    inner(state).layer(axum::middleware::from_fn(|mut req: Request, next: axum::middleware::Next| async move {
+        req.headers_mut().remove(SITE_HEADER);
+        next.run(req).await
+    }))
+}
+
+/// Blogs under `/b/<site>/...`, for running without a wildcard domain.
+pub fn path_router(state: AppState) -> Router {
+    let blog = inner(state);
+    let handler = move |mut req: Request| {
+        let blog = blog.clone();
+        async move {
+            let path = req.uri().path().to_string();
+            let rest = path.strip_prefix("/b/").unwrap_or("");
+            let (site, tail) = rest.split_once('/').unwrap_or((rest, ""));
+            let Ok(site_value) = HeaderValue::from_str(site) else { return not_found() };
+            if site.is_empty() {
+                return not_found();
+            }
+            let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+            let Ok(uri) = format!("/{tail}{query}").parse() else { return not_found() };
+            *req.uri_mut() = uri;
+            // Drop the outer route's matched parameters so the blog's own routes extract cleanly.
+            req.extensions_mut().clear();
+            req.headers_mut().insert(SITE_HEADER, site_value);
+            match blog.oneshot(req).await {
+                Ok(resp) => resp,
+                Err(never) => match never {},
+            }
+        }
+    };
+    Router::new().route("/b/{site}", get(handler.clone())).route("/b/{site}/{*rest}", get(handler))
+}
+
+fn inner(state: AppState) -> Router {
     Router::new()
         .route("/", get(home))
         .route("/robots.txt", get(robots))
@@ -32,8 +72,17 @@ pub fn router(state: AppState) -> Router {
 
 struct Ctx {
     site: Site,
+    /// Absolute address of the blog, used for canonical links, feeds and structured data.
     base_url: String,
+    /// Path prefix for links within the blog: empty on its own host, `/b/<site>` in path mode.
+    prefix: String,
     pages: Vec<FixedPage>,
+}
+
+impl Ctx {
+    fn href(&self, path: &str) -> String {
+        format!("{}{}", self.prefix, path)
+    }
 }
 
 fn host_of(headers: &HeaderMap) -> String {
@@ -54,18 +103,23 @@ fn not_found() -> Response {
 }
 
 async fn resolve(state: &AppState, headers: &HeaderMap) -> Option<Ctx> {
-    let host = host_of(headers);
     let base = &state.config.blog_base_domain;
-    let site = if let Some(slug) = host.strip_suffix(&format!(".{base}")) {
+    let path_site = headers.get(SITE_HEADER).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+    let site = if let Some(slug) = &path_site {
         sqlx::query_as::<_, Site>("select * from sites where slug = $1").bind(slug).fetch_optional(&state.db).await.ok()?
     } else {
-        sqlx::query_as::<_, Site>("select s.* from sites s join domains d on d.site_id = s.id where d.hostname = $1 and d.status = 'active'")
-            .bind(&host)
-            .fetch_optional(&state.db)
-            .await
-            .ok()?
+        let host = host_of(headers);
+        if let Some(slug) = host.strip_suffix(&format!(".{base}")) {
+            sqlx::query_as::<_, Site>("select * from sites where slug = $1").bind(slug).fetch_optional(&state.db).await.ok()?
+        } else {
+            sqlx::query_as::<_, Site>("select s.* from sites s join domains d on d.site_id = s.id where d.hostname = $1 and d.status = 'active'")
+                .bind(&host)
+                .fetch_optional(&state.db)
+                .await
+                .ok()?
+        }
     }?;
-    // Canonical host: an active custom domain if there is one, else the subdomain.
+    // Canonical address: an active custom domain if there is one, else our own address.
     let custom: Option<String> = sqlx::query_scalar("select hostname from domains where site_id = $1 and status = 'active' order by created_at limit 1")
         .bind(site.id)
         .fetch_optional(&state.db)
@@ -73,15 +127,15 @@ async fn resolve(state: &AppState, headers: &HeaderMap) -> Option<Ctx> {
         .ok()?;
     let base_url = match custom {
         Some(h) => format!("https://{h}"),
-        None if base == "localhost" => format!("http://{}.localhost:{}", site.slug, state.config.blog_port),
-        None => format!("https://{}.{}", site.slug, base),
+        None => state.config.blog_url(&site.slug),
     };
+    let prefix = if path_site.is_some() { format!("/b/{}", site.slug) } else { String::new() };
     let pages = sqlx::query_as::<_, FixedPage>("select * from fixed_pages where site_id = $1 order by nav_position, title")
         .bind(site.id)
         .fetch_all(&state.db)
         .await
         .ok()?;
-    Some(Ctx { site, base_url, pages })
+    Some(Ctx { site, base_url, prefix, pages })
 }
 
 const PUBLISHED: &str = "status = 'published' and published_at <= $2";
@@ -224,19 +278,19 @@ fn layout(c: &Ctx, head: Head, body: Markup) -> Markup {
             }
             body {
                 header.site { div.wrap {
-                    a.logo href="/" {
+                    a.logo href=(c.href("/")) {
                         @if !logo.is_empty() { img src=(logo) alt=(c.site.name); }
                         span { (c.site.name) }
                     }
                     nav {
-                        @for p in &c.pages { a href=(format!("/{}", p.slug)) { (p.title) } }
+                        @for p in &c.pages { a href=(c.href(&format!("/{}", p.slug))) { (p.title) } }
                         @for (label, url) in &nav { a href=(url) { (label) } }
                     }
                 } }
                 main.wrap { (body) }
                 footer.site { div.wrap {
                     (if footer.is_empty() { format!("© {}", c.site.name) } else { footer })
-                    " · " a href="/rss.xml" { "RSS" }
+                    " · " a href=(c.href("/rss.xml")) { "RSS" }
                 } }
             }
         }
@@ -255,9 +309,9 @@ fn date(d: Option<DateTime<Utc>>) -> String {
     d.map(|d| d.format("%B %-d, %Y").to_string()).unwrap_or_default()
 }
 
-fn post_card(p: &Post) -> Markup {
+fn post_card(c: &Ctx, p: &Post) -> Markup {
     html! {
-        a.card href=(format!("/{}", p.slug)) {
+        a.card href=(c.href(&format!("/{}", p.slug))) {
             h2 { (p.title) }
             p { (p.meta_description) }
             p.meta style="margin:6px 0 0" { (date(p.published_at)) }
@@ -292,13 +346,13 @@ async fn home(State(state): State<AppState>, headers: HeaderMap, Query(q): Query
         h1 { (c.site.name) }
         p.lede { (description) }
         @if !topics.is_empty() {
-            p { @for t in &topics { a.tag href=(format!("/topic/{}", t.slug)) { (t.title) } } }
+            p { @for t in &topics { a.tag href=(c.href(&format!("/topic/{}", t.slug))) { (t.title) } } }
         }
         @if posts.is_empty() { p { "No posts yet." } }
-        @for p in posts.iter().take(PER_PAGE as usize) { (post_card(p)) }
+        @for p in posts.iter().take(PER_PAGE as usize) { (post_card(&c, p)) }
         div.pager {
-            @if page > 1 { a href=(format!("/?page={}", page - 1)) { "← Newer" } } @else { span {} }
-            @if more { a href=(format!("/?page={}", page + 1)) { "Older →" } }
+            @if page > 1 { a href=(c.href(&format!("/?page={}", page - 1))) { "← Newer" } } @else { span {} }
+            @if more { a href=(c.href(&format!("/?page={}", page + 1))) { "Older →" } }
         }
     };
     let head = Head {
@@ -385,10 +439,10 @@ async fn render_post(state: &AppState, c: &Ctx, post: &Post) -> Response {
         article {
             h1 { (post.title) }
             p.meta {
-                a href=(format!("/author/{}", slugify(&author))) { (author) }
+                a href=(c.href(&format!("/author/{}", slugify(&author)))) { (author) }
                 " · " (date(post.published_at))
                 @if updated { " · Updated " (date(Some(post.last_updated_at))) }
-                @if let Some(t) = &topic { " · " a href=(format!("/topic/{}", t.slug)) { (t.title) } }
+                @if let Some(t) = &topic { " · " a href=(c.href(&format!("/topic/{}", t.slug))) { (t.title) } }
             }
             (PreEscaped(render_markdown(&post.body_md)))
         }
@@ -437,9 +491,9 @@ async fn topic_page(State(state): State<AppState>, headers: HeaderMap, Path(slug
     let body = html! {
         h1 { (topic.title) }
         @if !topic.description.is_empty() { p.lede { (topic.description) } }
-        @if !children.is_empty() { p { @for t in &children { a.tag href=(format!("/topic/{}", t.slug)) { (t.title) } } } }
+        @if !children.is_empty() { p { @for t in &children { a.tag href=(c.href(&format!("/topic/{}", t.slug))) { (t.title) } } } }
         @if posts.is_empty() { p { "No posts on this topic yet." } }
-        @for p in &posts { (post_card(p)) }
+        @for p in &posts { (post_card(&c, p)) }
     };
     cached(layout(&c, head, body))
 }
@@ -461,7 +515,7 @@ async fn author_page(State(state): State<AppState>, headers: HeaderMap, Path(slu
         json_ld: vec![json!({ "@context": "https://schema.org", "@type": "ProfilePage", "name": name })],
         alternate_md: None,
     };
-    let body = html! { h1 { (name) } @for p in &posts { (post_card(p)) } };
+    let body = html! { h1 { (name) } @for p in &posts { (post_card(&c, p)) } };
     cached(layout(&c, head, body))
 }
 

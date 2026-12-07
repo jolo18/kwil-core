@@ -228,7 +228,7 @@ async fn clerk_session_tokens_are_verified_and_scope_the_organization() {
     let (status, me) = call(&app, Some(&good), "/api/me").await;
     assert_eq!(status, StatusCode::OK, "{me}");
     let me: Value = serde_json::from_str(&me).unwrap();
-    assert_eq!(me["org_external_id"], "org_A");
+    assert_eq!(me["org_name"], "acme");
     assert_eq!(me["role"], "owner");
 
     // Version 1 claims, member role.
