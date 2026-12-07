@@ -17,7 +17,8 @@ The full spec is [jolo18/kwil-core#1](https://github.com/jolo18/kwil-core/issues
 | `backend/tests/` | API-level integration tests against a real Postgres database. |
 | `web/` | The app: Vite, React, TypeScript, TanStack Router and Query, Tailwind, shadcn-style components, Tiptap. |
 | `web/e2e/` | The Playwright browser test for the main path. |
-| `deploy/gcp.sh` | Google Cloud deployment (Cloud Run, Cloud SQL, Cloud Tasks, Cloud Scheduler, Cloud Storage, Secret Manager). |
+| `cloudbuild.yaml` | Builds the backend image and deploys the Cloud Run service; holds its settings. |
+| `docs/infrastructure.md` | Every cloud account and resource the project uses, and what is not connected yet. |
 
 ## Running locally
 
@@ -35,7 +36,7 @@ cd backend && set -a && . ./.env.example && set +a && cargo run -- dev
 cd web && npm install && npm run dev
 ```
 
-Open http://localhost:5173. Hosted blogs are served at `http://<site-slug>.localhost:8081`.
+Open http://localhost:5173. Hosted blogs are served at `http://<site-slug>.localhost:8081`. If another app already uses port 8080, set `API_PORT` for the backend and `KWIL_API_URL` (for example `http://127.0.0.1:8090`) for the web app.
 
 With the defaults, Kwil runs with:
 
@@ -47,7 +48,10 @@ With the defaults, Kwil runs with:
 
 | Service | Backend settings | Frontend settings |
 |---|---|---|
-| Clerk sign-in | `AUTH_MODE=clerk`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `CLERK_WEBHOOK_SECRET` | `VITE_CLERK_PUBLISHABLE_KEY` |
+| Supabase sign-in | `AUTH_MODE=supabase`, `SUPABASE_URL` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY` |
+| Supabase database | `DATABASE_URL` (session pooler), `DB_SCHEMA=kwil`, `STORAGE=database` | |
+| Blogs without a domain | `BLOG_MODE=path`, `PUBLIC_URL` | |
+| PostHog | | `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` |
 | OpenRouter | `AI_PROVIDER=openrouter`, `OPENROUTER_API_KEY` | |
 | Cloudflare for SaaS (custom domains, cache purging) | `CDN=cloudflare`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_CNAME_TARGET` | |
 | Email for the weekly digest (Resend) | `MAILER=resend`, `RESEND_API_KEY`, `MAIL_FROM` | |
@@ -62,14 +66,20 @@ All settings are listed in `backend/src/config.rs`. Model names per tier are set
 cd backend && cargo test
 ```
 
-Each integration test creates its own database on the Postgres at `TEST_DATABASE_URL` (default `postgres://postgres@localhost:5432/postgres`). Outside services are faked at the edge: a scripted AI provider, the in-process queue, test-signed Clerk tokens, in-memory storage, and fake Cloudflare, GitHub and web fetching. The clock is set by each test.
+Each integration test creates its own database on the Postgres at `TEST_DATABASE_URL` (default `postgres://postgres@localhost:5432/postgres`). Outside services are faked at the edge: a scripted AI provider, the in-process queue, test-signed Supabase and Clerk tokens, in-memory storage, and fake Cloudflare, GitHub and web fetching. The clock is set by each test.
 
 ```bash
 cd web && npx playwright test
 ```
 
-The browser test starts the backend and web app if they aren't running, then goes from creating a site through the interview, library, topic map, calendar, drafting and review to reading the published post on the hosted blog. Set `PW_CHROMIUM` to use a pre-installed Chromium.
+The browser tests start their own backend (demo AI, development login, ports 8090 and 8091) and web app, and need a local database named `kwil`. They walk the main path from creating a site to reading the published post, plus the library, uploads, settings, branding, domains and a phone layout, and compare fixed screens against baselines in `web/e2e/__screenshots__`. Every test records video and step-by-step screenshots into `web/e2e-artifacts/`.
+
+```bash
+cd web && E2E_TARGET=live npx playwright test
+```
+
+Live mode runs the same suite against the deployed server with real sign-in, database and AI (it spends a little OpenRouter credit). It signs in with `E2E_EMAIL` and `E2E_PASSWORD` from `web/.env.e2e.local`.
 
 ## Deploying
 
-`deploy/gcp.sh` sets up Google Cloud end to end; read it first, as it has not been run against a real project. The web app goes to Firebase Hosting (`web/firebase.json`). Cloudflare for SaaS sits in front of the blog service for custom domains.
+The server runs on Cloud Run, the database and login on Supabase, and the web app on Vercel. `docs/infrastructure.md` lists every resource, how they are wired, and the steps still to do by hand. `cloudbuild.yaml` builds and deploys the server.
