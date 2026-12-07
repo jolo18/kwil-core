@@ -52,7 +52,12 @@ pub fn path_router(state: AppState) -> Router {
             }
         }
     };
-    Router::new().route("/b/{site}", get(handler.clone())).route("/b/{site}/{*rest}", get(handler))
+    // The wildcard doesn't match an empty tail, so the blog's home with a trailing slash
+    // needs its own route.
+    Router::new()
+        .route("/b/{site}", get(handler.clone()))
+        .route("/b/{site}/", get(handler.clone()))
+        .route("/b/{site}/{*rest}", get(handler))
 }
 
 fn inner(state: AppState) -> Router {

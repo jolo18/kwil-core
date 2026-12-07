@@ -161,6 +161,8 @@ async fn blogs_can_be_served_under_a_path_on_the_servers_own_address() {
     assert_eq!(status, StatusCode::OK);
     assert!(home.contains(&format!("href=\"/b/ledgerly/{slug}\"")), "links stay under the prefix");
     assert!(home.contains("rel=\"canonical\" href=\"https://api.test/b/ledgerly/\""));
+    assert_eq!(get("/b/ledgerly/".into()).await.0, StatusCode::OK, "the home link has a trailing slash");
+    assert_eq!(get("/b/ledgerly/?page=2".into()).await.0, StatusCode::OK);
     let (status, page) = get(format!("/b/ledgerly/{slug}")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains(&format!("rel=\"canonical\" href=\"https://api.test/b/ledgerly/{slug}\"")));
