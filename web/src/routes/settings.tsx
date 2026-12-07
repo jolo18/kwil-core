@@ -114,7 +114,7 @@ function Blog({ site }: { site: Site }) {
           <Field label="Primary colour">
             <div className="flex gap-2">
               <input type="color" value={b.primary_color ?? '#2563eb'} onChange={(e) => setB({ ...b, primary_color: e.target.value })} className="h-9 w-12 rounded border" aria-label="Pick colour" />
-              <Input value={b.primary_color ?? ''} onChange={(e) => setB({ ...b, primary_color: e.target.value })} />
+              <Input value={b.primary_color ?? ''} onChange={(e) => setB({ ...b, primary_color: e.target.value })} aria-label="Primary colour" placeholder="#2563eb" />
             </div>
           </Field>
           <Field label="Font">

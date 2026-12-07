@@ -94,6 +94,8 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        // Cloud Run reserves paths ending in "z", so health checks there use this one.
+        .route("/health", get(|| async { "ok" }))
         .nest("/api", api)
         .route("/internal/cron/tick", post(internal::cron_tick))
         .route("/internal/jobs/{id}/run", post(internal::run_job))

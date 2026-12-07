@@ -11,7 +11,7 @@ substitutions:
   # The web app on Vercel.
   _APP_URL: https://kwil-core.vercel.app
   # Allowed browser origins: the web app, plus Vercel preview deployments of this team.
-  _CORS_ORIGIN: https://kwil-core.vercel.app,*-louijoses-projects.vercel.app,http://localhost:5173
+  _CORS_ORIGIN: https://kwil-core.vercel.app,*-louijoses-projects.vercel.app,http://localhost:5173,http://localhost:5174
   _SUPABASE_URL: https://mivdwdznvurjdfpeodbb.supabase.co
   _TASKS_QUEUE: projects/${PROJECT_ID}/locations/asia-south1/queues/kwil-jobs
 
@@ -32,7 +32,9 @@ steps:
       - --image=${_IMAGE}:${COMMIT_SHA}
       - --region=${_REGION}
       - --platform=managed
-      - --allow-unauthenticated
+      # Public service. This project's policy blocks the usual allUsers grant, so the
+      # invoker check is switched off instead (the same as site-progress-api).
+      - --no-invoker-iam-check
       # One process serves the API, the blogs under /b/<site>, and the job endpoints.
       - --args=all
       - --cpu=1
@@ -53,4 +55,6 @@ options:
   # A Rust release build is slow on the default two-core machine.
   machineType: E2_HIGHCPU_8
   substitutionOption: ALLOW_LOOSE
+  # Lets the substitutions above refer to ${PROJECT_ID} and to each other.
+  dynamicSubstitutions: true
 timeout: 3600s

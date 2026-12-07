@@ -7,3 +7,6 @@ web/playwright-report/
 .env
 .env.local
 *.log
+
+*.local
+web/e2e-artifacts/

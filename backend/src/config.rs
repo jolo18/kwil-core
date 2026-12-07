@@ -56,7 +56,8 @@ pub struct Config {
 }
 
 fn var(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+    // Trimmed: secrets pasted into a secret manager often carry a trailing line break.
+    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
 
 fn var_or(name: &str, default: &str) -> String {
