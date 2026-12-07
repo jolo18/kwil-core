@@ -33,7 +33,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [['list'], ['html', { outputFolder: `e2e-artifacts/${live ? 'live' : 'local'}/report`, open: 'never' }]],
-  use: { baseURL, trace: 'off', video: 'on', screenshot: 'on', launchOptions },
+  // A single click or fill never needs long; this stops a stuck step from eating the test timeout.
+  use: { baseURL, trace: 'off', video: 'on', screenshot: 'on', launchOptions, actionTimeout: 30_000 },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, testIgnore: /mobile\.spec\.ts/ },
     { name: 'mobile', use: { ...devices['iPhone 13'], browserName: 'chromium' }, testMatch: /mobile\.spec\.ts/ },

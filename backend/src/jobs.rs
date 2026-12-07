@@ -170,7 +170,7 @@ async fn finish(state: &AppState, job: &Job, outcome: Result<Value>) -> Result<(
                     .execute(&state.db)
                     .await?;
                 if let (Some(org), site) = (job.org_id, job.site_id) {
-                    crate::workflows::notify(state, org, site, "job_failed", &format!("A {} job failed after {} attempts: {}", job.kind.replace('_', " "), job.attempts, message)).await?;
+                    crate::workflows::notify(state, org, site, "job_failed", &format!("Background work ({}) failed after {} attempts: {}", job.kind.replace('_', " "), job.attempts, message)).await?;
                 }
                 crate::workflows::on_job_dead(state, job).await.ok();
             } else {

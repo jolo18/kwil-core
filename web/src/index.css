@@ -90,7 +90,8 @@ body {
   font-weight: 600;
   line-height: 1;
   padding: 0.2rem 0.4rem;
-  margin: 0 0.15rem;
+  /* No right margin, so a full stop or comma after a citation sits against the chip. */
+  margin: 0 0 0 0.15rem;
   border-radius: 999px;
   background: var(--accent);
   color: var(--primary);

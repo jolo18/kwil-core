@@ -138,7 +138,7 @@ test('organization: rename and see members', async ({ page }, info) => {
   await page.getByRole('link', { name: 'Organization and members' }).click()
   await expect(page.getByRole('heading', { name: 'Organization' })).toBeVisible()
   await expect(page.getByTestId('member').first()).toContainText('(you)')
-  await page.getByLabel('Name').fill('Kwil E2E Agency')
+  await page.getByLabel('Name').fill(`Kwil E2E Agency ${Date.now().toString(36)}`)
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Name saved')).toBeVisible()
   await page.getByLabel('Member email').fill('nobody-yet@kwil.test')
