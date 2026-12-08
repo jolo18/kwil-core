@@ -9,9 +9,9 @@ substitutions:
   # The address Cloud Run gives the service: https://<service>-<project number>.<region>.run.app
   _PUBLIC_URL: https://kwil-api-855838837319.asia-south1.run.app
   # The web app on Vercel.
-  _APP_URL: https://kwil-core.vercel.app
+  _APP_URL: https://kwil-ten.vercel.app
   # Allowed browser origins: the web app, plus Vercel preview deployments of this team.
-  _CORS_ORIGIN: https://kwil-core.vercel.app,*-louijoses-projects.vercel.app,http://localhost:5173,http://localhost:5174
+  _CORS_ORIGIN: https://kwil-ten.vercel.app,*-louijoses-projects.vercel.app,http://localhost:5173,http://localhost:5174
   _SUPABASE_URL: https://mivdwdznvurjdfpeodbb.supabase.co
   _TASKS_QUEUE: projects/${PROJECT_ID}/locations/asia-south1/queues/kwil-jobs
 

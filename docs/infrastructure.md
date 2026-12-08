@@ -54,7 +54,8 @@ Organizations and members are Kwil's own tables: a new user gets an organization
 | Project | `kwil` (`prj_0ub4tzHmQYuhzk58FYFTrcyWKfqH`) |
 | Settings | Vite, root folder `web`, team-only preview links, public production address |
 | Environment | `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` |
-| State | No deployment yet: the project is not linked to GitHub (see "Not connected yet") |
+| Address | https://kwil-ten.vercel.app |
+| State | Linked to `jolo18/kwil-core`; pushes to the default branch deploy to production |
 | Dashboard | https://vercel.com/louijoses-projects/kwil |
 
 ## AI and analytics
@@ -75,9 +76,7 @@ Organizations and members are Kwil's own tables: a new user gets an organization
 
 ## Not connected yet
 
-- **Vercel to GitHub:** Vercel's GitHub connection for this account is not working, so the project could not be linked. In the Vercel dashboard open the `kwil` project, then Settings, Git, and connect `jolo18/kwil-core`. The first deployment follows.
-- **After the first Vercel deployment:** put the production address into `_APP_URL` and `_CORS_ORIGIN` in `cloudbuild.yaml` (they currently guess `https://kwil-core.vercel.app`) and redeploy the server.
-- **Supabase sign-up emails:** in the Supabase dashboard set Authentication, URL Configuration, Site URL to the Vercel address, so confirmation links return to the app. Supabase's built-in mail only delivers to members of the Supabase organisation; other people cannot confirm an account until a mail provider (SMTP) is configured there.
+- **Supabase sign-up emails:** in the Supabase dashboard set Authentication, URL Configuration, Site URL to `https://kwil-ten.vercel.app`, so confirmation links return to the app. Supabase's built-in mail only delivers to members of the Supabase organisation; other people cannot confirm an account until a mail provider (SMTP) is configured there.
 - **Cloud Build trigger:** connect `jolo18/kwil-core` at https://console.cloud.google.com/cloud-build/triggers;region=global/connect?project=855838837319 and then run:
 
   ```bash
